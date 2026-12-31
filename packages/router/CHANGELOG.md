@@ -1,3 +1,10 @@
+## [4.1.2](https://github.com/vitarx-lib/router/compare/v4.1.1...v4.1.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **router:** 修复 Vite 8 文件路由热更新和当前页面失效时的整页刷新 ([b23f528](https://github.com/vitarx-lib/router/commit/b23f52863166d9f01e6df8d68b6f8e895492dab2))
+
 ## [4.1.1](https://github.com/vitarx-lib/router/compare/v4.1.0...v4.1.1) (2026-12-31)
 
 
