@@ -38,6 +38,12 @@ pnpm test
 pnpm test:watch
 ```
 
+### 文件路由浏览器回归
+
+在仓库根目录运行 `pnpm test:browser`。测试会在两个 Vite 版本上启动临时开发服务器，用 Chromium 验证新增、改名、删除及恢复文档时路由能实时更新，浏览器只加载一次主文档。
+
+可用 `CHROME_BIN` 指定 Chrome 可执行文件。未指定时优先使用 macOS 默认位置的 Chrome，其他环境可先执行 `pnpm exec playwright install chromium`。
+
 ### 构建项目
 
 ```bash

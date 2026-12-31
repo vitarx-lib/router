@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "test": "cd packages/router && pnpm test",
+    "test:browser": "vitest run packages/router/tests/browser",
     "test:watch": "cd packages/router && pnpm test:watch",
     "dev:docs": "vita-site dev",
     "dev:docs:force": "vita-site dev --force",
@@ -23,6 +24,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "husky": "^9.1.7",
     "jsdom": "^28.1.0",
+    "playwright": "1.58.2",
     "prettier": "^3.10.1",
     "sass-embedded": "1.70.0",
     "typescript": "^6.0.3",
@@ -30,6 +32,7 @@
     "vitarx": "4.0.2",
     "vitarx-router": "^4.0.12",
     "vite": "8.3.3",
+    "vite-hmr-test": "npm:vite@8.3.7",
     "vitest": "^4.1.12"
   },
   "packageManager": "pnpm@10.30.3",

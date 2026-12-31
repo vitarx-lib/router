@@ -64,6 +64,13 @@ export function handleHotUpdate(
       if (!newModule) return
       const routes = newModule.default
       if (routes && typeof routes === 'object') {
+        // 用地址重新匹配，路由改名或移除时旧名称已经失效。
+        const target = {
+          index: router.route.path,
+          query: { ...router.route.query },
+          hash: router.route.hash
+        }
+        const wasMatched = !!router.matchRoute(target)
         router.manager.clearRoutes()
 
         for (const route of routes) {
@@ -75,17 +82,15 @@ export function handleHotUpdate(
           onRoutesUpdated(routes)
         }
         if (typeof window === 'undefined') return
-        const matchedRoute = router.matchRoute({
-          index: router.route.matched.at(-1)?.name || router.route.path,
-          params: { ...router.route.params },
-          query: { ...router.route.query },
-          hash: router.route.hash
-        })
-        // 如果没有匹配到路由，则重新加载页面
-        if (!matchedRoute) {
-          return window.location.reload()
+        const matchedRoute = router.matchRoute(target)
+        // 当前页面被移除时走应用的 404 处理；同路径重新出现时恢复页面。
+        // replace 不增加历史记录，也不会销毁整个应用。
+        if (wasMatched !== !!matchedRoute) {
+          void router.replace(target)
+          return
         }
-        // 热更新meta信息
+        if (!matchedRoute) return
+        // 保留仍然匹配的页面实例，只同步元数据。
         const meta = router['_routeLocation'].meta
         for (const key in meta) {
           if (!(key in matchedRoute.meta)) {
