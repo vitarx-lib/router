@@ -27,6 +27,8 @@ export function isPageFile(file: string, options: FilterOptions): boolean {
   const { dir, include, exclude } = options
   if (!file.startsWith(dir)) return false
   const normalizedPath = normalizePathSeparator(path.relative(dir, file))
+  // docs 与 docs-en 等同前缀目录不能互相接收文件事件。
+  if (normalizedPath === '..' || normalizedPath.startsWith('../')) return false
   if (include.length === 0) return true
   return micromatch.isMatch(normalizedPath, include, { dot: true, noext: true, ignore: exclude })
 }

@@ -9,8 +9,9 @@
  * - 文件变化处理（handleChange）
  * - Bug 修复验证
  */
+import { renameSync, rmSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { FileRouter } from '../../../src/file-router/index.js'
+import { FileRouter, type RouteNode } from '../../../src/file-router/index.js'
 import { createTestHelpers } from '../testUtils.js'
 
 const { tempDir, createTestDir, cleanupTestDir, createFile, resolvePath } =
@@ -259,7 +260,96 @@ describe('file-router/manager/route-updater', () => {
       const filePath = resolvePath('src/pages/new.tsx')
       const result = router.handleChange('add', filePath)
 
-      expect(result).toBe(false)
+      expect(result).toBe(true)
+      expect(router.getRouteFullPath(filePath)).toBe('/new')
+      expect(router.handleChange('add', filePath)).toBe(false)
+    })
+
+    it('中英文文档增删和目录重命名后，路由及缓存与冷启动一致', () => {
+      const content = '# 文档'
+      createFile('docs/index.md', content)
+      createFile('docs-en/index.md', content)
+      // 文件系统遍历顺序和监听事件顺序不同，比较前统一兄弟节点顺序。
+      function sortRoutes(routes: RouteNode[]) {
+        routes.sort((a, b) => a.filePath.localeCompare(b.filePath))
+        for (const route of routes) if (route.children) sortRoutes(route.children)
+      }
+      const options = {
+        root: tempDir,
+        beforeWriteRoutes: sortRoutes,
+        transform: () => 'export default function Doc() { return null }',
+        pages: [
+          { dir: 'docs', prefix: '/components', group: true, include: ['**/*.md'] },
+          { dir: 'docs-en', prefix: '/en/components', group: true, include: ['**/*.md'] }
+        ]
+      }
+      const router = new FileRouter(options)
+      const check = () => {
+        const fresh = new FileRouter(options)
+        expect([...router.fileMap.keys()].sort()).toEqual([...fresh.fileMap.keys()].sort())
+        expect(router.generate().code).toBe(fresh.generate().code)
+      }
+      check()
+      const file = createFile('docs/form/checkbox/index.md', content)
+      expect(router.handleChange('add', file)).toBe(true)
+      check()
+      const dir = resolvePath('docs/form/checkbox')
+      const next = resolvePath('docs/form/radio')
+      renameSync(dir, next)
+      expect(router.handleChange('unlinkDir', dir)).toBe(true)
+      // 移入已含文件的目录时，不能依赖监听器随后补发每个文件的 add。
+      expect(router.handleChange('addDir', next)).toBe(true)
+      expect(router.handleChange('add', next + '/index.md')).toBe(false)
+      check()
+      const english = createFile('docs-en/form/radio/index.md', content)
+      expect(router.handleChange('change', english)).toBe(true)
+      expect(router.getRouteFullPath(english)).toBe('/en/components/form/radio')
+      check()
+      rmSync(next, { recursive: true })
+      expect(router.handleChange('unlink', next + '/index.md')).toBe(true)
+      router.handleChange('unlinkDir', next)
+      check()
+    })
+
+    it('忽略空目录、排除目录及迟到的新增通知，不污染已有路由和生成缓存', () => {
+      createFile('docs/index.tsx', 'export default function Home() { return null }')
+      const router = new FileRouter({
+        root: tempDir,
+        pages: [{ dir: 'docs', exclude: ['private'] }]
+      })
+      const initial = router.generate()
+      const hidden = createFile('docs/private/sub/index.tsx', 'export default function Hidden() {}')
+      const stale = createFile('docs/empty/index.tsx')
+      rmSync(stale)
+      expect(router.handleChange('addDir', resolvePath('docs'))).toBe(false)
+      expect(router.handleChange('addDir', resolvePath('docs/private/sub'))).toBe(false)
+      expect(router.handleChange('add', hidden)).toBe(false)
+      expect(router.handleChange('addDir', resolvePath('docs/empty'))).toBe(false)
+      expect(router.handleChange('add', stale)).toBe(false)
+      expect(router.fileMap.size).toBe(1)
+      expect(router.generate()).toBe(initial)
+    })
+
+    it('空的带前缀文档根目录首次新增页面、清空并重新创建', () => {
+      const file = createFile(
+        'docs/form/index.jsx',
+        'export default function Doc() { return null }'
+      )
+      rmSync(file)
+      const router = new FileRouter({
+        root: tempDir,
+        pages: [{ dir: 'docs', prefix: '/components', group: true }]
+      })
+      for (const event of ['change', 'add'] as const) {
+        createFile('docs/form/index.jsx', 'export default function Doc() { return null }')
+        expect(router.handleChange(event, file)).toBe(true)
+        expect(router.nodeTree.map(node => node.path)).toEqual(['/components'])
+        expect(router.getRouteFullPath(file)).toBe('/components/form')
+        rmSync(file)
+        expect(router.handleChange('unlink', file)).toBe(true)
+        expect(router.nodeTree).toHaveLength(0)
+        expect(router.fileMap.size).toBe(0)
+      }
     })
 
     it('应该正确处理文件变更事件', () => {

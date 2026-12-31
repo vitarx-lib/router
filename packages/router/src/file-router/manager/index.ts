@@ -30,7 +30,13 @@ import {
 } from '../utils/index.js'
 import { checkIsPageFile, getPageType } from './file-classifier.js'
 import { type ProcessorContext } from './file-processor.js'
-import { addPage, removePage, updatePage, type UpdaterContext } from './route-updater.js'
+import {
+  addDirectory,
+  addPage,
+  removePage,
+  updatePage,
+  type UpdaterContext
+} from './route-updater.js'
 import { scanPages } from './scanner.js'
 
 /**
@@ -223,6 +229,13 @@ export class FileRouter {
   public handleChange(eventName: FileWatcherEvent, path: string): boolean {
     let result: boolean
     switch (eventName) {
+      case 'addDir':
+        result = addDirectory(path, this.#createUpdaterContext())
+        break
+      case 'add':
+        // 移入目录后常会继续收到子文件的 add，不能重复注册。
+        result = !this.#fileMap.has(path) && existsSync(path) && this.addPage(path)
+        break
       case 'unlinkDir':
       case 'unlink':
         result = this.removePage(path)

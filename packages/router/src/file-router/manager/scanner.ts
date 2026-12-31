@@ -74,7 +74,7 @@ export function scanPages(context: ProcessorContext): ScanNode[] {
  * @param context - 文件处理上下文
  * @returns 子路由节点集合
  */
-function scanPageDir(
+export function scanPageDir(
   page: ScanDirConfig,
   parent: ScanNode | undefined,
   context: ProcessorContext

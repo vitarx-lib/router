@@ -8,6 +8,7 @@
  * 文件监听器检测到变化后调用对应的更新方法，
  * 仅修改受影响的路由节点，保持其余路由不变。
  */
+import { statSync } from 'node:fs'
 import nodePath from 'node:path'
 import { type PageDirConfig } from '../config/index.js'
 import { isEqualPageOptions, mergePageOptions, parseDefinePage } from '../macros/index.js'
@@ -24,6 +25,7 @@ import {
   processPageFile,
   type ScanDirConfig
 } from './file-processor.js'
+import { scanPageDir } from './scanner.js'
 
 /**
  * 增量更新上下文
@@ -54,7 +56,7 @@ export interface UpdaterContext extends ProcessorContext {
  * @param dirPath - 页面文件所在目录绝对路径
  * @param page - 命中的页面目录配置
  * @param context - 增量更新上下文
- * @returns 目标目录对应的路由节点；目录即页面根目录时返回 undefined
+ * @returns 目标目录对应的路由节点；非分组页面根目录返回 undefined
  */
 function ensureDirNodes(
   dirPath: string,
@@ -66,11 +68,20 @@ function ensureDirNodes(
 
   const pageDir = normalizePathSeparator(nodePath.resolve(page.dir))
   const targetDir = normalizePathSeparator(nodePath.resolve(dirPath))
-  // 目录不在页面根目录之下（即页面根目录自身），交由顶层挂载逻辑处理
-  if (!targetDir.startsWith(`${pageDir}/`)) return undefined
+  if (targetDir !== pageDir && !targetDir.startsWith(pageDir + '/')) return undefined
+  // 空文档根在冷启动时没有节点，首个页面到来时也要保留 group 包装层。
+  if (page.group && page.prefix && !context.fileMap.has(pageDir)) {
+    const root: ScanNode = {
+      isGroup: true,
+      filePath: pageDir,
+      path: context.applyPathStrategy(page.prefix),
+      children: new Set()
+    }
+    context.fileMap.set(pageDir, root)
+    context.nodeTree.push(root)
+  }
+  if (targetDir === pageDir) return context.fileMap.get(pageDir)
 
-  // 自目标目录向上收集缺失的目录链（含目标目录自身），直到最近的已存在祖先
-  // 节点或页面根目录（页面根目录本身不作为路由节点，视为已到达）
   const missingDirs: string[] = []
   let cursor = targetDir
   let parent = context.fileMap.get(cursor)
@@ -107,6 +118,41 @@ function ensureDirNodes(
     parent = node
   }
   return parent
+}
+
+// 只清理已经挂载的空祖先，递归删除子树时不能再次进入正在删除的父节点。
+function pruneEmptyGroups(node: ScanNode | undefined, context: UpdaterContext): void {
+  if (node?.isGroup && !node.children?.size && context.fileMap.get(node.filePath) === node) {
+    removePage(node.filePath, context)
+  }
+}
+
+/** 目录整体移入时，监听器可能只报告目录。仅扫描新子树，复用冷启动的解析和过滤逻辑。 */
+export function addDirectory(dir: string, context: UpdaterContext): boolean {
+  if (context.fileMap.has(dir)) return false
+  const page = context.config.pages.find(p => dir === p.dir || dir.startsWith(p.dir + '/'))
+  if (
+    !page ||
+    isInExcludedDir(dir, page) ||
+    !statSync(dir, { throwIfNoEntry: false })?.isDirectory()
+  )
+    return false
+  // 无包装节点的页面根不会登记在 fileMap，忽略监听器对已有根的重复通知。
+  if (dir === page.dir && context.nodeTree.some(node => node.filePath.startsWith(dir + '/')))
+    return false
+  const parent = ensureDirNodes(dir, page, context)
+  const children = scanPageDir(
+    { ...page, scanDir: dir, prefix: parent ? '' : page.prefix },
+    parent,
+    context
+  )
+  if (!children.size) {
+    pruneEmptyGroups(parent, context)
+    return false
+  }
+  if (parent) parent.children = children
+  else context.nodeTree.push(...children)
+  return true
 }
 
 /**
@@ -173,6 +219,7 @@ export function addPage(filePath: string, context: UpdaterContext): boolean {
         }
         return true
       }
+      pruneEmptyGroups(parent, context)
       return false
     }
   }
@@ -262,6 +309,7 @@ export function removePage(filePath: string, context: UpdaterContext): boolean {
   // 从父级或顶层 nodeTree 移除
   if (route.parent) {
     route.parent.children?.delete(route)
+    pruneEmptyGroups(route.parent, context)
   } else {
     const index = context.nodeTree.indexOf(route)
     if (index > -1) {
