@@ -1,3 +1,10 @@
+## [4.1.1](https://github.com/vitarx-lib/router/compare/v4.1.0...v4.1.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **router:** 修复文档目录新增、删除和重命名时的路由热更新 ([a68ab04](https://github.com/vitarx-lib/router/commit/a68ab0444a43043ccc5bf49bfc1a137b88a216ae))
+
 # [4.1.0](https://github.com/vitarx-lib/router/compare/v4.0.12...v4.1.0) (2026-11-17)
 
 
